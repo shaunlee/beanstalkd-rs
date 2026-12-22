@@ -11,6 +11,12 @@ Release tags are `v<version>` and match the workspace version in
 
 ## [Unreleased]
 
+### Documentation
+
+- The post-quantum key exchange (`X25519MLKEM768`) that TLS listeners and
+  the cluster port already negotiate by default is now documented
+  (`docs/OPERATIONS.md` section 4) and covered by tests.
+
 ## [0.5.3] - 2026-11-09
 
 Container image changes: no protocol, binlog, cluster or command line

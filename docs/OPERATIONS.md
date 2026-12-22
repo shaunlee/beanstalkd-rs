@@ -461,6 +461,17 @@ never blocks a restart, and copying it in a backup is harmless.
   present a certificate from `[tls] client_ca`; works with any TLS-capable
   client). [secure.toml](../packaging/examples/secure.toml) uses all
   three.
+- **Post-quantum key exchange**: TLS 1.3 connections use the hybrid group
+  `X25519MLKEM768` whenever the client offers it, and cluster traffic
+  between nodes always does, with nothing to configure. Traffic recorded
+  today then stays confidential even if X25519 is broken later. Clients
+  that do not offer the group (OpenSSL before 3.5, LibreSSL 3.3 and TLS 1.2
+  among them) still connect, with a classical key exchange and no warning;
+  to check a client's TLS library, see the quick checks below. Certificates
+  made by the scripts are ECDSA P-256, which is not post-quantum: that
+  matters only to an attacker who has a quantum computer at the time of the
+  connection. Plaintext listeners and the files on disk are not encrypted
+  at all.
 - **Tokens** live in `[auth] tokens` or `tokens_file` (one per line). The
   file must not be readable by others: `--check-config` and startup warn
   `auth.tokens_file ... is accessible by group or others (mode 0644);
@@ -507,6 +518,17 @@ list. A wrong token gets `UNAUTHORIZED` and a close; an mTLS connection
 without a client certificate fails with `tlsv13 alert certificate
 required`, one with a certificate from another CA with `tlsv1 alert
 unknown ca`.
+
+To see the key exchange (OpenSSL 3.5 or later):
+
+```sh
+openssl s_client -connect 127.0.0.1:11331 -CAfile tls/ca.pem </dev/null 2>/dev/null | \
+    grep 'TLS1.3 group'
+```
+
+It prints `Negotiated TLS1.3 group: X25519MLKEM768`. With `-groups X25519`
+added, the connection still succeeds but the line is absent: that is what a
+client without post-quantum support gets.
 
 ## 5. Cluster
 

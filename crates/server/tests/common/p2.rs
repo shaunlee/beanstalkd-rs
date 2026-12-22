@@ -114,14 +114,18 @@ impl Certs {
         }
     }
 
-    pub fn client_config(&self, cert: ClientCert) -> Arc<ClientConfig> {
+    pub fn roots(&self) -> RootCertStore {
         let mut roots = RootCertStore::empty();
         roots.add(self.ca_der.clone()).unwrap();
+        roots
+    }
+
+    pub fn client_config(&self, cert: ClientCert) -> Arc<ClientConfig> {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
-            .with_root_certificates(roots);
+            .with_root_certificates(self.roots());
         let identity = |(chain, key): &(Vec<CertificateDer<'static>>, String)| {
             use rustls::pki_types::pem::PemObject;
             (

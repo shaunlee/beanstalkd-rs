@@ -1140,6 +1140,38 @@ async fn assert_rejected(server_tls: ClusterTls, client_tls: ClusterTls, why: &s
     shutdown(vec![node]).await;
 }
 
+/// The post-quantum key exchange documented in docs/OPERATIONS.md §4 comes
+/// from rustls' defaults, so a dependency or feature change could drop it
+/// without any other test noticing. Covers both dialers of the cluster port:
+/// a peer and the operator tool.
+#[tokio::test]
+async fn cluster_key_exchange_is_post_quantum() {
+    let pki = Pki::new("cluster CA");
+    let (cert, key) = pki.client_leaf(&[crate::tls::ADMIN_DNS_NAME.to_string()]);
+    let admin = crate::tls::admin_client_tls_from_pem(
+        cert.as_bytes(),
+        key.as_bytes(),
+        pki.ca_pem().as_bytes(),
+    )
+    .expect("admin tls");
+    let server = pki.node(1).server;
+    for (who, client) in [("peer", pki.node(2).client), ("admin", admin)] {
+        let (a, b) = tokio::io::duplex(64 * 1024);
+        let connector = tokio_rustls::TlsConnector::from(client);
+        let acceptor = tokio_rustls::TlsAcceptor::from(server.clone());
+        let (c, s) = tokio::join!(
+            connector.connect(crate::tls::server_name_for(1).expect("name"), a),
+            acceptor.accept(b),
+        );
+        let (c, s) = (c.expect("client"), s.expect("server"));
+        let want = Some(rustls::NamedGroup::X25519MLKEM768);
+        let dialed = c.get_ref().1.negotiated_key_exchange_group();
+        let accepted = s.get_ref().1.negotiated_key_exchange_group();
+        assert_eq!(dialed.map(|g| g.name()), want, "{who}");
+        assert_eq!(accepted.map(|g| g.name()), want, "{who}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mtls_missing_client_certificate_is_rejected() {
     let pki = Pki::new("cluster CA");

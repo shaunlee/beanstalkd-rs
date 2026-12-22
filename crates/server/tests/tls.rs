@@ -11,6 +11,8 @@ use std::net::Shutdown;
 use std::time::Duration;
 
 use common::p2::{ClientCert, ConfigServer, End, stat_of, tls_connect};
+use rustls::crypto::aws_lc_rs::kx_group;
+use rustls::{NamedGroup, ProtocolVersion};
 
 /// Port 0: TLS without client certificates; port 1: mTLS; port 2:
 /// plaintext. (Startup probes every port with a bare TCP connection: that
@@ -67,6 +69,47 @@ fn put_reserve_delete_over_tls() {
     let stats = c.yaml("stats");
     assert_eq!(stat_of(&stats, "current-connections"), "1");
     assert_eq!(stat_of(&stats, "total-connections"), "1");
+}
+
+/// The post-quantum key exchange documented in docs/OPERATIONS.md §4 comes
+/// from rustls' defaults, so a dependency or feature change could drop it
+/// without any other test noticing.
+#[test]
+fn key_exchange_is_post_quantum_by_default() {
+    let (server, certs) = start();
+    for (port, cert) in [(0, ClientCert::None), (1, ClientCert::Valid)] {
+        let mut c = server.tls(port, certs.client_config(cert));
+        assert_eq!(c.cmd("use t"), "USING t");
+        let conn = &c.stream.conn;
+        assert_eq!(conn.protocol_version(), Some(ProtocolVersion::TLSv1_3));
+        assert_eq!(
+            conn.negotiated_key_exchange_group().map(|g| g.name()),
+            Some(NamedGroup::X25519MLKEM768),
+            "port {port}"
+        );
+    }
+}
+
+/// Clients without the hybrid group keep working, over classical X25519.
+#[test]
+fn clients_without_post_quantum_support_still_connect() {
+    let (server, certs) = start();
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider.kx_groups = vec![kx_group::X25519];
+    let config = rustls::ClientConfig::builder_with_provider(provider.into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(certs.roots())
+        .with_no_client_auth();
+    let mut c = server.tls(0, config.into());
+    assert_eq!(c.cmd("use t"), "USING t");
+    assert_eq!(
+        c.stream
+            .conn
+            .negotiated_key_exchange_group()
+            .map(|g| g.name()),
+        Some(NamedGroup::X25519)
+    );
 }
 
 #[test]
