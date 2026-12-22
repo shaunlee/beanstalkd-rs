@@ -54,7 +54,7 @@ the jobs are still there:
 ```console
 $ ./scripts/demo.sh
 
-beanstalkd-rs 0.5.3
+beanstalkd-rs 0.5.4
 protocol on 127.0.0.1:56386, HTTP on 127.0.0.1:56387
 
 [1/3] the beanstalkd protocol: put, reserve, delete, bury
@@ -131,7 +131,7 @@ each):
 
 ## Is it ready?
 
-0.5.3 is the current release; it differs from 0.5.0 only in packaging,
+0.5.4 is the current release; it differs from 0.5.0 only in packaging,
 documentation, dependency updates, startup and shutdown log lines and, in
 0.5.3, a `FROM scratch` container image. In test terms:
 

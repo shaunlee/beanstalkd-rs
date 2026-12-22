@@ -11,6 +11,12 @@ Release tags are `v<version>` and match the workspace version in
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-22
+
+Documentation and tests only: no protocol, binlog, cluster or command line
+changes, so every 0.5.x release is interchangeable and a rolling upgrade
+between them is a plain restart.
+
 ### Documentation
 
 - The post-quantum key exchange (`X25519MLKEM768`) that TLS listeners and
@@ -188,7 +194,8 @@ clients can use unmodified.
   ([packaging/](https://github.com/shaunlee/beanstalkd-rs/tree/main/packaging))
   and `scripts/mkcluster-certs.sh` for a cluster CA and node certificates.
 
-[Unreleased]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.0...v0.5.1
