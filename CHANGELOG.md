@@ -13,9 +13,17 @@ Release tags are `v<version>` and match the workspace version in
 
 ## [0.5.4] - 2026-12-22
 
-Documentation and tests only: no protocol, binlog, cluster or command line
-changes, so every 0.5.x release is interchangeable and a rolling upgrade
-between them is a plain restart.
+Documentation, tests and a dependency update: no protocol, binlog, cluster
+or command line changes, so every 0.5.x release is interchangeable and a
+rolling upgrade between them is a plain restart.
+
+### Changed
+
+- serde_json is updated to 1.0.157 for RUSTSEC-2026-0649. beanstalkd-rs does
+  not use the affected API (`RawValue`), so earlier 0.5.x releases are not
+  exposed.
+- serde (1.0.230) and pin-project-lite (0.2.19) replace versions their
+  authors have yanked.
 
 ### Documentation
 

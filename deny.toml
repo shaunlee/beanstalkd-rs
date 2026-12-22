@@ -7,7 +7,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono is unmaintained; the advisory describes no flaw and there is no
+    # patched version. It comes in only through openraft 0.9 (0.9.26 too),
+    # which uses it to format timestamps for display. Remove this entry when
+    # openraft drops chrono.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no known flaw; required by openraft 0.9" },
+]
 
 [licenses]
 version = 2
