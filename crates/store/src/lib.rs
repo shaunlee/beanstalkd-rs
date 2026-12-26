@@ -25,7 +25,7 @@ pub const MAX_FILE_SIZE: u64 = 1 << 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncPolicy {
-    /// `-f0`: fsync after every `append`, before it returns.
+    /// `-f0`: fsync in every `commit` that has new writes, before it returns.
     Always,
     /// `-f MS`: fsync at most once per interval (from `sync_if_due`).
     Interval(Duration),
@@ -100,15 +100,31 @@ impl Wal {
         self.inner.reserve_put(tube_len, body_len)
     }
 
-    /// Write entries in order. Returns after the bytes reached the OS (and,
-    /// with `SyncPolicy::Always`, after fsync). An error is fatal to the
-    /// server (fail-stop).
+    /// Write entries in order: `stage`, then `commit`. Returns after the bytes
+    /// reached the OS (and, with `SyncPolicy::Always`, after fsync). An error
+    /// is fatal to the server (fail-stop).
     pub fn append(&mut self, entries: &[JournalEntry]) -> Result<(), WalError> {
-        self.inner.append(entries)
+        self.stage(entries)?;
+        self.commit()
+    }
+
+    /// Add entries to the log, in order. They may stay in memory until
+    /// `commit`: nothing they record may be acknowledged before it returns.
+    /// An error is fatal, as in `append`.
+    pub fn stage(&mut self, entries: &[JournalEntry]) -> Result<(), WalError> {
+        self.inner.stage(entries)
+    }
+
+    /// Returns after every staged entry reached the OS (and, with
+    /// `SyncPolicy::Always`, after fsync). One commit covers any number of
+    /// `stage` calls (group commit). An error is fatal, as in `append`.
+    pub fn commit(&mut self) -> Result<(), WalError> {
+        self.inner.commit()
     }
 
     /// With `SyncPolicy::Interval`, fsync if at least one interval has
-    /// passed since the last fsync and there are unsynced writes.
+    /// passed since the last fsync and there are unsynced writes. Call after
+    /// `commit`; entries still in memory are not covered.
     pub fn sync_if_due(&mut self, now: std::time::Instant) -> Result<(), WalError> {
         self.inner.sync_if_due(now)
     }

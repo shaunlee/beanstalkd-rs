@@ -412,6 +412,7 @@ impl Actor {
             EngineMsg::PutRejected { conn, why } => {
                 self.push_next(conn, EngineInput::PutRejected { conn, why });
             }
+            EngineMsg::Pipeline { .. } => unreachable!("see `EngineHandle::pipelines`"),
             EngineMsg::HalfClose { conn } => {
                 self.push_next(conn, EngineInput::HalfClose(conn));
             }

@@ -24,13 +24,13 @@
 ┌──────────────────▼───────────────────────────────┐
 │ server (tokio multi-thread runtime)              │
 │  conn task × N: BytesMut + ServerCodec::decode    │
-│     │  one command in flight per connection       │
+│     │  one command or pipeline in flight per conn │
 │     │  mpsc<EngineMsg> (shared, unbounded)        │
 │     ▼                     ▲ per-conn unbounded     │
 │  engine actor (sole owner of Engine)              │
 │     tokio task, or an OS thread with -b           │
-│     per message: engine call, tick(now),          │
-│       append journal to WAL, then release replies │
+│     per message: engine call, tick(now), append   │
+│     per batch: commit WAL, then release replies   │
 └──────────────────┬───────────────────────────────┘
                    │ JournalEntry / Recovery
             bstk-store (WAL) / raft (P3)
@@ -56,11 +56,12 @@
 
 - **Single-owner engine**: all state is owned by one tokio task, so there are no locks. This matches the reference's single-threaded semantics, which lets differential tests compare output byte for byte.
 - **Multi-core I/O**: parsing, encoding and socket I/O are spread across tokio workers.
-- **Command ordering**: each connection has at most one command in flight to the engine. Pipelined input stays buffered, undecoded, until the previous reply arrives. This guarantees "processed and answered in order".
+- **Command ordering**: each connection has at most one message in flight to the engine: a command, or a `Pipeline` of up to 64 commands that were already in its read buffer. The actor runs a pipeline's commands one at a time, each only once the previous one was answered; a reserve that waits leaves the rest queued in the actor until its reply. Input that arrives meanwhile stays buffered, undecoded. This guarantees "processed and answered in order".
+- **Batches**: the actor drains messages already queued, runs them one by one, commits the WAL once, then releases all their replies. The limit is 64 messages (or replies) without a binlog and 1,024 with `-f0`, where the connections waiting during one fsync share the next one (group commit). With `-b` and any other fsync policy a batch is one message (which may be a pipeline): the actor has its own thread there, and holding replies back idled the tokio workers (0.82x at 10 connections).
 - **Tick after every message**: the reference runs `prottick` on every event-loop pass, and some replies depend on it (e.g. a reserve that starts waiting inside the DEADLINE_SOON margin, COMPAT engine item 5). The actor therefore calls `tick(now)` after every engine call. This is cheap because `tick` returns at once when nothing is due (§4.3). The actor does drain several messages per wake-up (below); it still ticks between messages.
 - **Back-pressure**: replies go out over unbounded per-connection channels and are dropped if the connection is gone, so a slow client never stalls the engine.
 - **Actor placement**: without `-b` the actor is a tokio task (no blocking I/O; a thread hop per command cost 9–17% throughput). With `-b` it runs on a dedicated OS thread fed by a std channel with `recv_timeout`, so file writes and fsync never block a tokio worker. This is unchanged by P4-T2: `server.threads` sizes the tokio worker pool the *task* form of the actor shares with connection tasks, not the dedicated OS thread `-b` gives it.
-- **Worker threads (P4-T2)**: `server.threads` (TOML) / `--threads N` (long-only CLI flag; 1..=256) sets `tokio::runtime::Builder::worker_threads`. A P4-T1 spike found the tokio worker-thread count, not the hand-off design, is the lever for CPU efficiency: fewer workers means fewer cross-thread wake-ups per command, at the cost of the parallelism TLS and many connections can use. See docs/BENCH.md "P4-T2: worker threads" for the numbers behind this session's chosen defaults. Draining several already-queued messages per actor wake-up (`engine_actor::run_task`, `ACTOR_BATCH_LIMIT = 64`; still ticking after each, delivering once per batch) measured no additional throughput or efficiency effect on its own but is harmless and is kept. The default (`server.threads` unset) is chosen by measurement, separately for standalone and cluster mode (`config::{DEFAULT_THREADS_STANDALONE, DEFAULT_THREADS_CLUSTER}`), by this rule:
+- **Worker threads (P4-T2)**: `server.threads` (TOML) / `--threads N` (long-only CLI flag; 1..=256) sets `tokio::runtime::Builder::worker_threads`. A P4-T1 spike found the tokio worker-thread count, not the hand-off design, is the lever for CPU efficiency: fewer workers means fewer cross-thread wake-ups per command, at the cost of the parallelism TLS and many connections can use. See docs/BENCH.md "P4-T2: worker threads" for the numbers behind this session's chosen defaults. Draining several already-queued messages per actor wake-up (`engine_actor::run_task`, `TASK_BATCH_LIMIT = 64`; still ticking after each, delivering once per batch) measured no additional throughput or efficiency effect on its own but is harmless and is kept. The default (`server.threads` unset) is chosen by measurement, separately for standalone and cluster mode (`config::{DEFAULT_THREADS_STANDALONE, DEFAULT_THREADS_CLUSTER}`), by this rule:
 
   > Standalone default = the smallest thread count that meets PLAN §7.5 (efficiency ≥ 0.8x the reference at 10 and 100 connections, throughput ≥ 1.0x every non-pipelined cell) **and** keeps TLS and `-b` throughput ≥ 0.95x of the P3 build **and** keeps burst-scenario plaintext p99 within 2x of the no-burst p99. Cluster mode may use a different default: the best cluster throughput not below P3's numbers (135k via leader / 108k via follower at 100×16, allowing for machine noise measured in the same session).
 
@@ -163,12 +164,13 @@ Tube creation and destruction follow the reference's refcounting (use + watch + 
 ## 6. Server
 
 - One task per connection. It decodes from its own `BytesMut` with `ServerCodec` (not `Framed`), so it controls exactly when decoding happens.
+- Commands received together go to the engine as one `Pipeline` (§3; not in cluster mode, where every input is numbered and replicated on its own). A frame the engine does not handle (`quit`, `auth`, a decode error) ends the pipeline and is handled after its replies. Replies are written together, but whenever the next one is not there yet, those before it are written first: a client may be waiting for them behind a blocked reserve.
 - While a reply is pending it keeps reading only to detect EOF, never decodes, and stops reading once 64 KiB is buffered (COMPAT D3), so blocked pipelining clients hit TCP back-pressure.
 - EOF: finish every complete buffered frame first. Half-close is sticky: once EOF is seen, `HalfClose` is re-sent after each dispatched command, so a reserve that only now starts waiting still gets `TIMED_OUT`.
 - A drop guard sends `Disconnect` on every exit path, before the socket closes. Any input a client sends after seeing the close, on any connection, therefore enters the engine channel (in cluster mode, the node's forward queue) after the `Disconnect`, and both are FIFO, so it is processed after the disconnect, as in the single-threaded reference. Closing the socket first left a window in which a `stats` sent after seeing the close could still count the connection (seen in the cluster suites, whose nodes run several worker threads; P5-T1b).
 - `SysInfo` via `nix` (uname, getrusage) and `getrandom`; no unsafe code.
 - CLI: `-l addr`, `-p port`, `-z max_job_size` (parsed like the reference's `sscanf("%zu")`), `-V`, `-v`, and for the binlog `-b DIR`, `-f MS` (`-f0` = fsync every write), `-F` (never fsync), `-s BYTES` (segment size), with the reference's defaults (fsync at most every 50 ms) and ordering rules. `-u` is rejected. `-v` / `--version` (long alias, P5-T4) print `beanstalkd-rs <version>`, the workspace version. `--threads N` (long-only, P4-T2; 1..=256) sets the tokio worker-thread count; see §3.
-- With `-b`, for every message the actor runs the engine call and `tick`, appends the drained journal to the WAL (fsync first with `-f0`), compacts, pushes binlog stats, and only then releases the replies, so no reply is sent for a change that has not reached the OS. A completed put first reserves WAL space; if that fails it completes as `PutRejection::OutOfMemory`. Any WAL error exits with status 20 (fail-stop). Startup replays the binlog before accepting connections; a locked directory exits with status 10.
+- With `-b`, for every message the actor runs the engine call and `tick`, appends the drained journal to the WAL, compacts and pushes binlog stats. At the end of the batch it commits the WAL (write, and fsync with `-f0`), and only then releases the replies, so no reply is sent for a change that has not reached the OS (the disk, with `-f0`). A completed put first reserves WAL space; if that fails it completes as `PutRejection::OutOfMemory`. Any WAL error exits with status 20 (fail-stop). Startup replays the binlog before accepting connections; a locked directory exits with status 10.
 - SIGUSR1 enters drain mode; SIGINT / SIGTERM exit gracefully. The soft `RLIMIT_NOFILE` is raised to the hard limit at startup (best effort).
 
 ### 6.1 Operability (P2)
@@ -384,7 +386,7 @@ removal, §8 "A removed node stops by itself").
 ## 7. Write-Ahead Log (P1, `bstk-store`)
 
 - Segment files `binlog.N`, preallocated to `-s` rounded up to 4096 (at most 4 GiB), and a `lock` file held for the process lifetime.
-- Records: length, CRC-32C, then a Put (job record, tube, body), Update (job record) or Delete (id). One positioned write per append.
+- Records: length, CRC-32C, then a Put (job record, tube, body), Update (job record) or Delete (id). One positioned write per commit (or per MiB of uncommitted records).
 - Replay: last record wins; first-record order; next id from all surviving records; the reference's tube-list order. A bad record in the last segment holding records truncates there with a warning; earlier corruption refuses to start (COMPAT D9).
 - Space: a put reserves room for its put and delete records while one spare preallocated segment always remains for updates (COMPAT D6).
 - Compaction: while (allocated − live) / live ≥ 2, move a live job out of the oldest segment; delete segments without live records. Crash-safe at every step.
@@ -403,6 +405,8 @@ removal, §8 "A removed node stops by itself").
 - `append` never checks reservations; when preallocated space runs out it allocates a segment on the spot and fails only if that fails. A Put larger than a whole segment cannot be reserved; if one is appended anyway it is written at the start of a fresh segment, which grows past its preallocated size.
 
 ### 7.2 Compaction and garbage collection (`wal.rs`)
+
+Compaction and garbage collection may run between an append and its commit. That is safe because they never depend on the caller's commit: leaving a segment (`roll`) and unlinking one (`gc`) both write and, unless `-F`, fsync everything pending first.
 
 `maintain` computes `ratio = (allocated - live) / live` (integer division) where `allocated` is the bytes of all segment files and `live` is the bytes of live jobs' records (latest Put plus the Updates after it) plus `reserved`. Like the reference it performs `ratio - 1` moves when `ratio >= 2`. A move takes the first live job whose latest Put is in the oldest segment that holds any (and is at least two segments before the current one), re-reads that Put, verifies its CRC, re-stamps it with the job's latest `JobRecord` and writes it to the current segment. Moves stop early if space for them cannot be secured.
 

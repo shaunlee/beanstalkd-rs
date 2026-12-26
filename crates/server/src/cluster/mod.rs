@@ -5,7 +5,7 @@
 //! # Architecture
 //!
 //! Connection tasks are unchanged: they talk to "the engine" through an
-//! [`EngineHandle`] (`EngineHandle::Task`), exactly as in standalone mode.
+//! [`EngineHandle`] (`EngineHandle::Cluster`), exactly as in standalone mode.
 //! In cluster mode the receiver of that channel is the cluster actor
 //! ([`actor`]), which never runs the engine itself:
 //!
@@ -1607,7 +1607,7 @@ pub async fn start(args: StartArgs<'_>) -> Result<ClusterNode, StartError> {
     tracing::info!(node = id, first_local, "cluster node ready");
     Ok(ClusterNode {
         core: core.clone(),
-        engine: EngineHandle::Task(engine_tx),
+        engine: EngineHandle::Cluster(engine_tx),
         conn_ids,
         listener: Some(listener),
         tasks: {

@@ -27,6 +27,10 @@ use crate::{SyncPolicy, WalError, WalOptions};
 
 const BLOCK: u64 = 4096;
 
+/// Uncommitted records are written out (not synced) past this size, so a
+/// batch of large puts does not grow `buf` without bound.
+const MAX_BUFFERED: usize = 1024 * 1024;
+
 use crate::MAX_FILE_SIZE as MAX_SEGMENT_SIZE;
 
 /// Largest segment number `open` accepts (see there).
@@ -100,6 +104,7 @@ pub(crate) enum FileOp {
     Write { seg: u64, off: u64, len: u64 },
     Sync { seg: u64 },
     DirSync,
+    Unlink { seg: u64 },
 }
 
 fn sync_fd(f: &File) -> io::Result<()> {
@@ -475,7 +480,7 @@ impl Inner {
         c.index
     }
 
-    pub(crate) fn append(&mut self, entries: &[JournalEntry]) -> Result<(), WalError> {
+    pub(crate) fn stage(&mut self, entries: &[JournalEntry]) -> Result<(), WalError> {
         for e in entries {
             match e {
                 JournalEntry::Put { record, tube, body } => {
@@ -525,6 +530,13 @@ impl Inner {
         }
         self.pending_puts = 0;
         self.pending_bytes = 0;
+        if self.buf.len() >= MAX_BUFFERED {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn commit(&mut self) -> Result<(), WalError> {
         self.flush()?;
         if self.policy == SyncPolicy::Always && self.unsynced {
             self.sync_cur()?;
@@ -669,6 +681,8 @@ impl Inner {
                     self.reader = None;
                 }
                 std::fs::remove_file(&s.path)?;
+                #[cfg(test)]
+                self.file_ops.push(FileOp::Unlink { seg: s.index });
                 removed = true;
             }
         }

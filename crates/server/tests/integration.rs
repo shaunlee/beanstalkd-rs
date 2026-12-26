@@ -358,3 +358,51 @@ fn large_pipeline_behind_blocked_reserve_is_processed_in_order() {
     }
     sender.join().expect("sender thread");
 }
+
+/// Replies ahead of a blocked reserve in the same write are sent at once,
+/// and the commands behind it run only when it resolves.
+#[test]
+fn replies_before_a_blocked_reserve_do_not_wait_for_it() {
+    let server = Server::start(&[]);
+    let mut c = server.connect();
+    let mut putter = server.connect();
+
+    c.send(b"put 0 0 60 1\r\na\r\nreserve\r\ndelete 1\r\nbogus\r\nreserve\r\ndelete 2\r\nquit\r\n");
+    assert_eq!(c.read_line(), "INSERTED 1\r\n");
+    let (header, body) = c.read_body_reply();
+    assert_eq!(
+        (header.as_str(), &body[..]),
+        ("RESERVED 1 1\r\n", &b"a"[..])
+    );
+    assert_eq!(c.read_line(), "DELETED\r\n");
+    assert_eq!(c.read_line(), "UNKNOWN_COMMAND\r\n");
+    assert!(!c.recv_something(Duration::from_millis(200)));
+
+    putter.send(b"put 0 0 60 1\r\nb\r\n");
+    assert_eq!(putter.read_line(), "INSERTED 2\r\n");
+    let (header, body) = c.read_body_reply();
+    assert_eq!(
+        (header.as_str(), &body[..]),
+        ("RESERVED 2 1\r\n", &b"b"[..])
+    );
+    assert_eq!(c.read_line(), "DELETED\r\n");
+}
+
+/// The same when a timer, not another client, resolves the reserve: its
+/// timeout, or a delayed job becoming ready.
+#[test]
+fn commands_behind_a_reserve_resolved_by_a_timer_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dir = dir.path().to_str().expect("utf-8 path");
+    for args in [&[][..], &["-b", dir, "-f0"][..]] {
+        let server = Server::start(args);
+        let mut c = server.connect();
+
+        c.send(b"reserve-with-timeout 1\r\nput 0 1 60 1\r\na\r\nreserve\r\ndelete 1\r\n");
+        assert_eq!(c.read_line(), "TIMED_OUT\r\n");
+        assert_eq!(c.read_line(), "INSERTED 1\r\n");
+        let (header, _) = c.read_body_reply();
+        assert_eq!(header, "RESERVED 1 1\r\n");
+        assert_eq!(c.read_line(), "DELETED\r\n");
+    }
+}

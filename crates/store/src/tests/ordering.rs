@@ -2,10 +2,10 @@
 //! proves the order write → fsync → reply" for `-f0`).
 //!
 //! `Inner::file_ops` records every segment write and fsync in order. With
-//! `SyncPolicy::Always`, every `append` must write all of its records and
+//! `SyncPolicy::Always`, every `commit` must write all staged records and
 //! then fsync each segment it wrote before returning; the engine actor
-//! releases replies only after `append` returns (proved by
-//! `engine_actor::tests::replies_are_released_only_after_append_returns`
+//! releases replies only after `commit` returns (proved by
+//! `engine_actor::tests::replies_are_released_only_after_commit_returns`
 //! in bstkd). Together: write → fsync → reply for every
 //! acknowledged change.
 
@@ -67,7 +67,7 @@ fn batches() -> Vec<Vec<JournalEntry>> {
 }
 
 #[test]
-fn always_policy_fsyncs_every_write_before_append_returns() {
+fn always_policy_fsyncs_every_write_before_commit_returns() {
     let t = tmp();
     let mut o = opts(t.path(), 8192);
     o.sync = SyncPolicy::Always;
@@ -96,13 +96,13 @@ fn always_policy_fsyncs_every_write_before_append_returns() {
                     ops[k + 1..]
                         .iter()
                         .any(|o| matches!(o, FileOp::Sync { seg: s } if s == seg)),
-                    "batch {n}: write to binlog.{seg} not fsynced before append returned: {ops:?}"
+                    "batch {n}: write to binlog.{seg} not fsynced before commit returned: {ops:?}"
                 );
             }
         }
         assert!(
             matches!(ops.last(), Some(FileOp::Sync { .. })),
-            "batch {n}: append did not end with an fsync: {ops:?}"
+            "batch {n}: commit did not end with an fsync: {ops:?}"
         );
         let segs: std::collections::BTreeSet<u64> = ops
             .iter()
@@ -124,7 +124,7 @@ fn always_policy_fsyncs_every_write_before_append_returns() {
 }
 
 #[test]
-fn other_policies_never_fsync_inside_append() {
+fn other_policies_never_fsync_inside_commit() {
     for policy in [
         SyncPolicy::Never,
         SyncPolicy::Interval(std::time::Duration::from_secs(3600)),
@@ -161,4 +161,77 @@ fn other_policies_never_fsync_inside_append() {
             }
         }
     }
+}
+
+/// Group commit: any number of `stage` calls, with the compaction and GC after
+/// each, is durable after one `commit`; no segment is unlinked while records
+/// staged before it are not synced; and the result replays.
+#[test]
+fn one_commit_covers_many_stages() {
+    let t = tmp();
+    let mut o = opts(t.path(), 8192);
+    o.sync = SyncPolicy::Always;
+    let (mut wal, _) = Wal::open(o.clone()).unwrap();
+    let mut live = std::collections::BTreeSet::new();
+    let (mut stages, mut syncs, mut unlinks) = (0, 0, 0);
+    for (n, group) in batches().chunks(16).enumerate() {
+        wal.inner.file_ops.clear();
+        for b in group {
+            for e in b {
+                match e {
+                    JournalEntry::Put { record, tube, body } => {
+                        assert!(wal.reserve_put(tube.as_str().len(), body.len()));
+                        live.insert(record.id);
+                    }
+                    JournalEntry::Delete(id) => {
+                        live.remove(id);
+                    }
+                    JournalEntry::Update(_) => {}
+                }
+            }
+            wal.stage(b).unwrap();
+            wal.maintain().unwrap();
+            stages += 1;
+        }
+        wal.commit().unwrap();
+        wal.inner.check_invariants();
+        let ops = std::mem::take(&mut wal.inner.file_ops);
+        syncs += ops
+            .iter()
+            .filter(|o| matches!(o, FileOp::Sync { .. }))
+            .count();
+        for (u, _) in ops
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| matches!(o, FileOp::Unlink { .. }))
+        {
+            unlinks += 1;
+            for (k, op) in ops[..u].iter().enumerate() {
+                if let FileOp::Write { seg, .. } = op {
+                    assert!(
+                        ops[k + 1..u]
+                            .iter()
+                            .any(|o| matches!(o, FileOp::Sync { seg: s } if s == seg)),
+                        "group {n}: unlink with binlog.{seg} not fsynced: {ops:?}"
+                    );
+                }
+            }
+        }
+        for (k, op) in ops.iter().enumerate() {
+            if let FileOp::Write { seg, .. } = op {
+                assert!(
+                    ops[k + 1..]
+                        .iter()
+                        .any(|o| matches!(o, FileOp::Sync { seg: s } if s == seg)),
+                    "group {n}: write to binlog.{seg} not fsynced: {ops:?}"
+                );
+            }
+        }
+    }
+    assert!(syncs * 2 < stages, "{syncs} fsyncs for {stages} stages");
+    assert!(unlinks > 0, "the batches must let GC run inside a group");
+    drop(wal);
+    let (_, rec) = Wal::open(o).unwrap();
+    let ids: std::collections::BTreeSet<_> = rec.jobs.iter().map(|j| j.record.id).collect();
+    assert_eq!(ids, live);
 }

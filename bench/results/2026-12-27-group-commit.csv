@@ -1,0 +1,119 @@
+build,scenario,conns,pipeline,body,server_args,ops_per_sec
+base,put-reserve-delete,100,1,16,,565702.3
+new,put-reserve-delete,100,1,16,,564545.6
+base,put-reserve-delete,100,1,16,,568435.9
+new,put-reserve-delete,100,1,16,,560680.6
+base,put-reserve-delete,100,1,16,,568875.7
+new,put-reserve-delete,100,1,16,,558713.7
+base,put-reserve-delete,100,1,16,,563611.6
+new,put-reserve-delete,100,1,16,,569627.7
+base,put-reserve-delete,100,1,16,,568849.1
+new,put-reserve-delete,100,1,16,,563122.3
+base,put-reserve-delete,10,1,16,,518822.1
+new,put-reserve-delete,10,1,16,,504059.3
+base,put-reserve-delete,10,1,16,,516400.1
+new,put-reserve-delete,10,1,16,,506948.8
+base,put-reserve-delete,10,1,16,,517506.1
+new,put-reserve-delete,10,1,16,,509096.6
+base,put-reserve-delete,10,1,16,,517984.3
+new,put-reserve-delete,10,1,16,,508914.3
+base,put-reserve-delete,10,1,16,,512771.7
+new,put-reserve-delete,10,1,16,,506258.9
+base,put-reserve-delete,1,1,16,,60494.8
+new,put-reserve-delete,1,1,16,,60512.0
+base,put-reserve-delete,1,1,16,,61071.3
+new,put-reserve-delete,1,1,16,,60218.0
+base,put-reserve-delete,1,1,16,,60745.1
+new,put-reserve-delete,1,1,16,,60179.1
+base,put-reserve-delete,1,1,16,,60876.3
+new,put-reserve-delete,1,1,16,,60188.8
+base,put-reserve-delete,1,1,16,,60638.4
+new,put-reserve-delete,1,1,16,,59441.6
+base,put-reserve-delete,100,16,16,,732993.2
+new,put-reserve-delete,100,16,16,,2466574.9
+base,put-reserve-delete,100,16,16,,730374.8
+new,put-reserve-delete,100,16,16,,2460877.6
+base,put-reserve-delete,100,16,16,,729187.9
+new,put-reserve-delete,100,16,16,,2486611.9
+base,put-reserve-delete,100,16,16,,731814.0
+new,put-reserve-delete,100,16,16,,2467444.0
+base,put-reserve-delete,100,16,16,,727313.8
+new,put-reserve-delete,100,16,16,,2478244.3
+base,put-reserve-delete,1,16,16,,458510.3
+new,put-reserve-delete,1,16,16,,659220.8
+base,put-reserve-delete,1,16,16,,453675.8
+new,put-reserve-delete,1,16,16,,658055.9
+base,put-reserve-delete,1,16,16,,458546.7
+new,put-reserve-delete,1,16,16,,663361.7
+base,put-reserve-delete,1,16,16,,454577.2
+new,put-reserve-delete,1,16,16,,663876.1
+base,put-reserve-delete,1,16,16,,453901.4
+new,put-reserve-delete,1,16,16,,661004.6
+base,put-reserve-delete,100,1,16,-b DIR,634095.4
+new,put-reserve-delete,100,1,16,-b DIR,640064.5
+base,put-reserve-delete,100,1,16,-b DIR,641059.1
+new,put-reserve-delete,100,1,16,-b DIR,626179.1
+base,put-reserve-delete,100,1,16,-b DIR,642086.0
+new,put-reserve-delete,100,1,16,-b DIR,633970.1
+base,put-reserve-delete,100,1,16,-b DIR,644215.0
+new,put-reserve-delete,100,1,16,-b DIR,645582.6
+base,put-reserve-delete,100,1,16,-b DIR,643738.9
+new,put-reserve-delete,100,1,16,-b DIR,643508.5
+base,put-reserve-delete,10,1,16,-b DIR,184405.4
+new,put-reserve-delete,10,1,16,-b DIR,177420.9
+base,put-reserve-delete,10,1,16,-b DIR,190424.2
+new,put-reserve-delete,10,1,16,-b DIR,175246.4
+base,put-reserve-delete,10,1,16,-b DIR,193809.4
+new,put-reserve-delete,10,1,16,-b DIR,180203.4
+base,put-reserve-delete,10,1,16,-b DIR,189101.7
+new,put-reserve-delete,10,1,16,-b DIR,190255.5
+base,put-reserve-delete,10,1,16,-b DIR,186453.8
+new,put-reserve-delete,10,1,16,-b DIR,192949.3
+base,put-reserve-delete,100,16,16,-b DIR,1203834.3
+new,put-reserve-delete,100,16,16,-b DIR,1565473.9
+base,put-reserve-delete,100,16,16,-b DIR,1191794.6
+new,put-reserve-delete,100,16,16,-b DIR,1562200.8
+base,put-reserve-delete,100,16,16,-b DIR,1184611.0
+new,put-reserve-delete,100,16,16,-b DIR,1583613.0
+base,put-reserve-delete,100,16,16,-b DIR,1174282.0
+new,put-reserve-delete,100,16,16,-b DIR,1554917.9
+base,put-reserve-delete,100,16,16,-b DIR,1190135.0
+new,put-reserve-delete,100,16,16,-b DIR,1595033.7
+base,put-reserve-delete,10,1,16,-b DIR,179544.2
+new,put-reserve-delete,10,1,16,-b DIR,184372.5
+base,put-reserve-delete,10,1,16,-b DIR,183757.7
+new,put-reserve-delete,10,1,16,-b DIR,186574.0
+base,put-reserve-delete,10,1,16,-b DIR,177824.7
+new,put-reserve-delete,10,1,16,-b DIR,193736.9
+base,put-reserve-delete,10,1,16,-b DIR,197359.3
+new,put-reserve-delete,10,1,16,-b DIR,182914.2
+base,put-reserve-delete,10,1,16,-b DIR,188912.9
+new,put-reserve-delete,10,1,16,-b DIR,181679.0
+base,put-reserve-delete,10,1,16,-b DIR,193050.5
+new,put-reserve-delete,10,1,16,-b DIR,191772.8
+base,put-reserve-delete,10,1,16,-b DIR,194465.9
+new,put-reserve-delete,10,1,16,-b DIR,183900.0
+base,put-reserve-delete,10,1,16,-b DIR,186749.9
+new,put-reserve-delete,10,1,16,-b DIR,186891.3
+base,put-reserve-delete,10,1,16,-b DIR,176244.6
+new,put-reserve-delete,10,1,16,-b DIR,190240.4
+base,put-reserve-delete,10,1,16,-b DIR,197768.0
+new,put-reserve-delete,10,1,16,-b DIR,194334.6
+base,put-reserve-delete,10,1,16,-b DIR -f0,3721.2
+new,put-reserve-delete,10,1,16,-b DIR -f0,12253.1
+base,put-reserve-delete,10,1,16,-b DIR -f0,4165.0
+new,put-reserve-delete,10,1,16,-b DIR -f0,14003.9
+base,put-reserve-delete,10,1,16,-b DIR -f0,4001.3
+new,put-reserve-delete,10,1,16,-b DIR -f0,12332.0
+base,put-reserve-delete,100,1,16,-b DIR -f0,2631.9
+new,put-reserve-delete,100,1,16,-b DIR -f0,109075.3
+base,put-reserve-delete,100,1,16,-b DIR -f0,4254.5
+new,put-reserve-delete,100,1,16,-b DIR -f0,122580.2
+base,put-reserve-delete,100,1,16,-b DIR -f0,4278.0
+new,put-reserve-delete,100,1,16,-b DIR -f0,124391.5
+base,put-reserve-delete,1000,1,16,-b DIR -f0,4222.7
+new,put-reserve-delete,1000,1,16,-b DIR -f0,374390.0
+base,put-reserve-delete,1000,1,16,-b DIR -f0,4205.8
+new,put-reserve-delete,1000,1,16,-b DIR -f0,294776.4
+base,put-reserve-delete,1000,1,16,-b DIR -f0,3854.2
+new,put-reserve-delete,1000,1,16,-b DIR -f0,366322.3

@@ -1,7 +1,7 @@
-//! Per-connection task: reads and decodes the client's byte stream, sends at
-//! most one command at a time to the engine actor, and writes back its replies
-//! (docs/DESIGN.md §6; half-close: `STATE_WAIT`, `halfclosed`, `h_conn` in
-//! prot.c).
+//! Per-connection task: reads and decodes the client's byte stream, sends the
+//! commands to the engine actor (those received together as one pipeline), and
+//! writes back the replies before sending more (docs/DESIGN.md §6; half-close:
+//! `STATE_WAIT`, `halfclosed`, `h_conn` in prot.c).
 //!
 //! The protocol loop ([`command_loop`]) is generic over the stream type and
 //! monomorphized for `QuietTcp` (plaintext listeners) and
@@ -19,6 +19,7 @@
 //! connection not authenticated within `auth.timeout` of its handshake is
 //! closed without a reply.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,7 +38,7 @@ use bstk_proto::{Command, Frame, Response, ServerCodec};
 
 use crate::auth::TokenSet;
 use crate::cluster::Clients;
-use crate::engine_actor::{EngineGone, EngineHandle, EngineMsg};
+use crate::engine_actor::{EngineGone, EngineHandle, EngineMsg, Piped};
 use crate::pending::{PendingGuard, ServerCounters};
 
 /// Initial read-buffer capacity; grown by the codec itself for large put
@@ -51,6 +52,14 @@ const INITIAL_BUF_CAPACITY: usize = 4 * 1024;
 /// rustls buffers at most one more TLS record (16 KiB of plaintext) on top
 /// of this: it stops reading the socket while it holds unread plaintext.
 const MAX_BUFFERED_WHILE_WAITING: usize = 64 * 1024;
+
+/// Most commands sent to the engine at once. Bounds how long one connection
+/// can hold the engine, and the replies in memory for a client that does not
+/// read them.
+const MAX_PIPELINE: usize = 64;
+
+/// Replies to a pipeline are written together, up to about this many bytes.
+const MAX_WRITE_BATCH: usize = 64 * 1024;
 
 /// A TLS handshake must complete within this time, so a client that
 /// connects and stalls cannot pin a task (and a socket) forever.
@@ -385,9 +394,14 @@ async fn command_loop<S: AsyncRead + AsyncWrite + Unpin>(
     // error was already observed). We keep serving any reply still owed to
     // an in-flight command, but stop attempting further reads.
     let mut eof = false;
+    let mut stashed = None;
 
     loop {
-        match codec.decode(rbuf) {
+        let frame = match stashed.take() {
+            Some(frame) => frame,
+            None => codec.decode(rbuf),
+        };
+        let first = match frame {
             Ok(Some(Frame::Command(Command::Quit))) => {
                 // prot.c: `quit` closes the connection as soon as its
                 // 4-byte prefix matches, discarding the rest of the line
@@ -395,53 +409,8 @@ async fn command_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 let _ = flush(wbuf, stream).await;
                 return;
             }
-            Ok(Some(Frame::Command(cmd))) => {
-                // Flush any batched direct-error replies before this
-                // command reaches the engine: the reference never
-                // dispatches a command until the previous reply has been
-                // fully written to the socket.
-                if flush(wbuf, stream).await.is_err() {
-                    return;
-                }
-                if engine_tx.send(EngineMsg::Command { conn, cmd }).is_err() {
-                    return;
-                }
-                if eof {
-                    reassert_half_close(engine_tx, conn);
-                }
-                match await_reply(reply_rx, stream, rbuf, &mut eof, engine_tx, conn).await {
-                    Some(resp) => {
-                        resp.encode(wbuf);
-                        if flush(wbuf, stream).await.is_err() {
-                            return;
-                        }
-                    }
-                    None => return,
-                }
-            }
-            Ok(Some(Frame::PutRejected(why))) => {
-                if flush(wbuf, stream).await.is_err() {
-                    return;
-                }
-                if engine_tx
-                    .send(EngineMsg::PutRejected { conn, why })
-                    .is_err()
-                {
-                    return;
-                }
-                if eof {
-                    reassert_half_close(engine_tx, conn);
-                }
-                match await_reply(reply_rx, stream, rbuf, &mut eof, engine_tx, conn).await {
-                    Some(resp) => {
-                        resp.encode(wbuf);
-                        if flush(wbuf, stream).await.is_err() {
-                            return;
-                        }
-                    }
-                    None => return,
-                }
-            }
+            Ok(Some(Frame::Command(cmd))) => Piped::Command(cmd),
+            Ok(Some(Frame::PutRejected(why))) => Piped::PutRejected(why),
             Ok(Some(Frame::PutStarted { too_big })) => {
                 // prot.c counts the put, marks the producer and allocates
                 // the job id as soon as the command line parses, before the
@@ -452,6 +421,7 @@ async fn command_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 {
                     return;
                 }
+                continue;
             }
             Ok(Some(Frame::Auth(token))) => {
                 let Some(auth) = auth else { return };
@@ -464,12 +434,14 @@ async fn command_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     let _ = flush(wbuf, stream).await;
                     return;
                 }
+                continue;
             }
             Ok(Some(Frame::Error(resp))) => {
                 // No engine round trip needed; batch consecutive
                 // decode-time errors into one write, flushed the next time
                 // we would otherwise block (see the `Ok(None)` arm).
                 resp.encode(wbuf);
+                continue;
             }
             Ok(None) => {
                 if flush(wbuf, stream).await.is_err() {
@@ -488,8 +460,79 @@ async fn command_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => eof = true,
                     Err(_) => return,
                 }
+                continue;
             }
             Err(_) => return,
+        };
+
+        // Direct-error replies go out before the commands behind them run,
+        // as in the reference.
+        if flush(wbuf, stream).await.is_err() {
+            return;
+        }
+        let mut owed = 1;
+        let mut rest = VecDeque::new();
+        if engine_tx.pipelines() && !rbuf.is_empty() {
+            while owed < MAX_PIPELINE {
+                match codec.decode(rbuf) {
+                    // Not stashed: more input may arrive before the replies.
+                    Ok(None) => break,
+                    Ok(Some(Frame::Command(cmd))) if cmd != Command::Quit => {
+                        rest.push_back(Piped::Command(cmd));
+                        owed += 1;
+                    }
+                    Ok(Some(Frame::PutRejected(why))) => {
+                        rest.push_back(Piped::PutRejected(why));
+                        owed += 1;
+                    }
+                    Ok(Some(Frame::PutStarted { too_big })) => {
+                        rest.push_back(Piped::PutStarted { too_big });
+                    }
+                    other => {
+                        stashed = Some(other);
+                        break;
+                    }
+                }
+            }
+        }
+        let msg = if rest.is_empty() {
+            match first {
+                Piped::Command(cmd) => EngineMsg::Command { conn, cmd },
+                Piped::PutStarted { too_big } => EngineMsg::PutStarted { conn, too_big },
+                Piped::PutRejected(why) => EngineMsg::PutRejected { conn, why },
+            }
+        } else {
+            rest.push_front(first);
+            EngineMsg::Pipeline { conn, inputs: rest }
+        };
+        if engine_tx.send(msg).is_err() {
+            return;
+        }
+        if eof {
+            reassert_half_close(engine_tx, conn);
+        }
+        for _ in 0..owed {
+            let resp = match reply_rx.try_recv() {
+                Ok(resp) => resp,
+                Err(_) => {
+                    // The next reply may be a long way off (a blocked
+                    // reserve): the ones before it must not wait for it.
+                    if flush(wbuf, stream).await.is_err() {
+                        return;
+                    }
+                    match await_reply(reply_rx, stream, rbuf, &mut eof, engine_tx, conn).await {
+                        Some(resp) => resp,
+                        None => return,
+                    }
+                }
+            };
+            resp.encode(wbuf);
+            if wbuf.len() >= MAX_WRITE_BATCH && flush(wbuf, stream).await.is_err() {
+                return;
+            }
+        }
+        if flush(wbuf, stream).await.is_err() {
+            return;
         }
     }
 }
@@ -504,12 +547,11 @@ fn reassert_half_close(engine_tx: &EngineHandle, conn: ConnId) {
     let _ = engine_tx.send(EngineMsg::HalfClose { conn });
 }
 
-/// Waits for the reply to the command just dispatched. Keeps reading the
-/// socket in the meantime (to detect EOF/half-close), but never decodes or
-/// dispatches another command while a reply is outstanding -- at most one
-/// command is ever in flight per connection. Over TLS a `close_notify`
-/// reads as EOF too; we never shut down our own side, so the reply can
-/// still be written afterwards.
+/// Waits for the next reply owed. Keeps reading the socket in the meantime
+/// (to detect EOF/half-close), but never decodes or dispatches more commands
+/// while a reply is outstanding. Over TLS a `close_notify` reads as EOF too;
+/// we never shut down our own side, so the reply can still be written
+/// afterwards.
 async fn await_reply<S: AsyncRead + Unpin>(
     reply_rx: &mut mpsc::UnboundedReceiver<Response>,
     stream: &mut S,

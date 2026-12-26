@@ -2,7 +2,7 @@
 
 `beanstalkd-rs` against the reference C beanstalkd (commit `25085c5`),
 driven by the `bstk-bench` load generator (`bench/`). The newest numbers
-are the README numbers (Linux and macOS on an Apple M6), then tasks P9-T2 and P9-T1 (cluster worker threads), then P8, then P5-T2 (Linux, ratios only), then P4-T6 (the final P4 matrix), then P4-T6b (thread default per mode), then P4-T5c (snapshot memory), then P4-T5b
+are group commit and pipelines (before and after, not against the reference), then the README numbers (Linux and macOS on an Apple M6), then tasks P9-T2 and P9-T1 (cluster worker threads), then P8, then P5-T2 (Linux, ratios only), then P4-T6 (the final P4 matrix), then P4-T6b (thread default per mode), then P4-T5c (snapshot memory), then P4-T5b
 (cluster wake-ups at low load), then
 P4-T4 (footprint: memory per job, binlog bytes per operation). P4-T2 (tokio worker-thread count and its
 default, the lever the P4-T1 spike found for CPU efficiency) follows,
@@ -16,6 +16,28 @@ end.
 
 - **Reference build.** `scripts/build-ref.sh` (both the debug and the `--optimized` tree, which the benchmarks use) patches one comparison in the reference's `conn_timeout` (docs/COMPAT.md D14) and, where the compiler knows it, passes `-Wno-error=stringop-truncation` (gcc 14) and `-Wno-error=discarded-qualifiers` (gcc 16). Neither changes the hot paths, so the numbers below, measured before the patch existed, stay comparable.
 - **Linux container.** Copy the tree in with `COPYFILE_DISABLE=1` (no `._*` files from macOS tar) and leave out `clients/python/.venv`, `target/`, `.ref/` and `.git`; rebuild `.ref/` inside the container. Run it with `docker run --init`, so that orphaned servers are reaped.
+
+## Group commit and pipelines (2026-12-27)
+
+Before (`e9a6d6e`) and after one WAL commit per batch and one engine message per pipeline (docs/DESIGN.md §3). Linux 7.0 aarch64 container (`rust:1.98.1-slim`) in the OrbStack VM on the Apple M6, servers pinned to CPUs 0–5 and `bstk-bench` to 6–11, binlog on a btrfs Docker volume, `put-reserve-delete`, body 16, builds alternated, a fresh server per run. Medians of 5 runs × 2 s; `-f0` 3 × 3 s; `-b` at 10 connections 15 × 2 s. Raw rows: `bench/results/2026-12-27-group-commit.csv`.
+
+| cell | before (ops/s) | after (ops/s) | after/before |
+|---|---:|---:|---:|
+| `-b -f0`, 10 conns | 4,001 | 12,332 | 3.08 |
+| `-b -f0`, 100 conns | 4,254 | 122,580 | 28.8 |
+| `-b -f0`, 1,000 conns | 4,206 | 366,322 | 87.1 |
+| no binlog, 1 conn, pipelined ×16 | 454,577 | 661,005 | 1.45 |
+| no binlog, 100 conns, pipelined ×16 | 730,375 | 2,467,444 | 3.38 |
+| `-b` (default fsync), 100 conns, pipelined ×16 | 1,190,135 | 1,565,474 | 1.32 |
+| no binlog, 1 conn | 60,745 | 60,189 | 0.99 |
+| no binlog, 10 conns | 517,506 | 506,949 | 0.98 |
+| no binlog, 100 conns | 568,436 | 563,122 | 0.99 |
+| `-b` (default fsync), 10 conns | 188,913 | 186,574 | 0.99 |
+| `-b` (default fsync), 100 conns | 642,086 | 640,064 | 1.00 |
+
+- **`-f0`** used to fsync once per change, so its rate was the disk's sync rate at any number of connections. Connections waiting during one fsync now share the next, so the gain grows with the connections. The absolute numbers depend on the disk; run to run the 100-connection cell moved between 55k and 124k.
+- **Without pipelining and without `-f0` nothing changed**: each command still costs one read and one write of the socket, which is where the time goes.
+- **Tried and dropped**: batches of 64 messages for the default fsync policy too gave 0.82 at 10 connections and 0.91 at 100 (the actor thread holds replies back while the tokio workers idle). `lto = "fat"` with `codegen-units = 1` gave about 2% and nearly doubled the build time.
 
 ## README numbers: Linux and macOS on an Apple M6 (2026-10-10)
 

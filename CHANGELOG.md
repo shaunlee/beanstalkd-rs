@@ -11,6 +11,21 @@ Release tags are `v<version>` and match the workspace version in
 
 ## [Unreleased]
 
+### Changed
+
+- `-f0` (`fsync = "always"`) commits as a group: connections waiting during
+  one fsync share the next one. Every reply still waits until its change is
+  on disk. On a disk that syncs about 4,000 times a second, 100 connections
+  went from 4,254 to 122,580 operations per second and 1,000 connections
+  from 4,206 to 366,322.
+- Pipelined commands that arrive together run as one batch, with their
+  replies in one write: 3.4 times the throughput at 100 connections with 16
+  commands pipelined (1.3 times with `-b`). Not in cluster mode. If a client
+  disconnects in the middle of a pipeline, more of its commands may have run
+  than before (docs/COMPAT.md D15).
+
+Workloads that use neither are as fast as before.
+
 ## [0.5.4] - 2026-12-22
 
 Documentation, tests and a dependency update: no protocol, binlog, cluster
