@@ -1,0 +1,42 @@
+name: Docker Hub description
+
+# Docker Hub does not read the repository, so its overview page is
+# docs/DOCKERHUB.md, pushed whenever that file changes on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/DOCKERHUB.md"
+      - ".github/workflows/dockerhub.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockerhub-description
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'shaunlee/beanstalkd-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      REPOSITORY: shonhen/beanstalkd-rs
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update the overview
+        run: |
+          token="$(jq -n '{identifier: env.DOCKERHUB_USERNAME, secret: env.DOCKERHUB_TOKEN}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- \
+              https://hub.docker.com/v2/auth/token | jq -r .access_token)"
+          echo "::add-mask::$token"
+          url="https://hub.docker.com/v2/repositories/$REPOSITORY/"
+          jq -n --rawfile text docs/DOCKERHUB.md '{full_description: $text}' |
+            curl -sS --fail-with-body -o "$RUNNER_TEMP/reply" -X PATCH -H "Authorization: Bearer $token" \
+              -H 'Content-Type: application/json' --data-binary @- "$url" ||
+            { echo "::error::Docker Hub refused the update: $(cat "$RUNNER_TEMP/reply")"; exit 1; }
+          curl -fsS "$url" | jq -j .full_description | diff - docs/DOCKERHUB.md
