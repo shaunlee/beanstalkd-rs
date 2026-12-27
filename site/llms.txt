@@ -8,7 +8,7 @@ Key facts:
 - Command line: the same flags as beanstalkd (`-l -p -z -b -f -F -s -V -v`) except `-u`, which is rejected. Configuration can also come from a TOML file (`--config`).
 - Compatibility: 222 differential test cases replay the same operations against the C reference and require identical replies. The Python greenstalk, Go beanstalk and PHP Pheanstalk clients (Pheanstalk is what Laravel's beanstalkd queue driver uses) are compared transcript for transcript.
 - Not compatible: the binlog directory. beanstalkd-rs uses its own write-ahead log format; migrate by draining the old server (`SIGUSR1`) and starting beanstalkd-rs on a new, empty directory.
-- Performance: 1.2–1.4× the throughput of beanstalkd at 10–100 connections and 2.2× with a binlog and fsync, with 10–24% less CPU per operation. One connection is latency-bound and about 4% slower on Linux.
+- Performance: 1.2–1.4× the throughput of beanstalkd at 10–100 connections with 15–22% less CPU per operation. At 100 connections, 2.2× with a binlog, 4.5× with 16 commands pipelined, and 30× with an fsync on every write (`-f0`; depends on the disk). One connection is latency-bound and about 4% slower on Linux; with a binlog at 10 connections it is 12% slower.
 - Operations: Prometheus `/metrics`, `/healthz`, `/readyz` and a JSON `/admin` endpoint; SIGTERM stops accepting, syncs the log and exits 0.
 - Replication: an optional Raft cluster of 3 or 5 nodes over mutual TLS; clients connect to any node and the cluster keeps serving through the loss of a minority.
 - Not a fit for: consumer groups, streams or replay (use NATS, Kafka or Redis Streams), or zero-operations managed queues (use SQS or Cloud Tasks).

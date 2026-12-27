@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>beanstalkd-rs: a drop-in beanstalkd replacement in Rust</title>
-<meta name="description" content="A drop-in replacement for the beanstalkd work queue, in Rust: byte-for-byte protocol compatible, up to 2.2× faster, with TLS, metrics and Raft replication.">
+<meta name="description" content="A drop-in replacement for the beanstalkd work queue, in Rust: byte-for-byte protocol compatible, up to 4.5× the throughput, with TLS, metrics and Raft replication.">
 <link rel="canonical" href="https://shaunlee.github.io/beanstalkd-rs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="beanstalkd-rs">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="beanstalkd-rs: a drop-in beanstalkd replacement in Rust">
-<meta property="og:description" content="A drop-in replacement for the beanstalkd work queue, in Rust: byte-for-byte protocol compatible, up to 2.2× faster, with TLS, metrics and Raft replication.">
+<meta property="og:description" content="A drop-in replacement for the beanstalkd work queue, in Rust: byte-for-byte protocol compatible, up to 4.5× the throughput, with TLS, metrics and Raft replication.">
 <meta property="og:url" content="https://shaunlee.github.io/beanstalkd-rs/">
 <meta property="og:image" content="https://shaunlee.github.io/beanstalkd-rs/images/social-preview.png">
 <meta property="og:image:type" content="image/png">
@@ -19,7 +19,7 @@
 <meta property="og:image:alt" content="beanstalkd-rs: a drop-in beanstalkd replacement in Rust">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="beanstalkd-rs: a drop-in beanstalkd replacement in Rust">
-<meta name="twitter:description" content="Byte-for-byte protocol compatible with beanstalkd, up to 2.2× faster, with TLS, metrics and Raft replication.">
+<meta name="twitter:description" content="Byte-for-byte protocol compatible with beanstalkd, up to 4.5× the throughput, with TLS, metrics and Raft replication.">
 <meta name="twitter:image" content="https://shaunlee.github.io/beanstalkd-rs/images/social-preview.png">
 <meta name="twitter:image:alt" content="beanstalkd-rs: a drop-in beanstalkd replacement in Rust">
 <meta name="theme-color" content="#0f1523">
@@ -114,10 +114,10 @@
   </div>
   <div class="container">
     <dl class="stats">
-      <div><dt class="accent">2.2×</dt><dd>throughput with a binlog</dd></div>
+      <div><dt class="accent">4.5×</dt><dd>throughput, pipelined commands</dd></div>
+      <div><dt>2.2×</dt><dd>with a binlog</dd></div>
       <div><dt>1.2–1.4×</dt><dd>at 10–100 connections</dd></div>
       <div><dt>222</dt><dd>differential test cases</dd></div>
-      <div><dt>3 or 5</dt><dd>nodes, Raft-replicated</dd></div>
     </dl>
   </div>
 </section>
@@ -138,7 +138,7 @@
       <li class="card card-hot">
         <svg class="icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.4 30.5A13.5 13.5 0 1 1 31.6 30.5"/><path d="M20 23.5l6-8"/><circle cx="20" cy="24" r="1.8"/><path d="M14 33h12M20 7v2.5M9.4 13.4l1.8 1.8M30.6 13.4l-1.8 1.8M6 24h2.5M34 24h-2.5"/></g></svg>
         <h3>Faster, on less CPU</h3>
-        <p>1.2–1.4× the throughput at 10–100 connections, with 10–24% less CPU per operation.</p>
+        <p>1.2–1.4× the throughput at 10–100 connections, with 15–22% less CPU per operation.</p>
       </li>
       <li class="card">
         <svg class="icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="17" width="20" height="16" rx="2.5"/><path d="M9.5 17v-5a5.5 5.5 0 0 1 11 0v5"/><circle cx="15" cy="24" r="1.6"/><path d="M15 25.6v3"/><circle cx="30.5" cy="19" r="4"/><path d="M30.5 23v10M30.5 28h2.5M30.5 31h2"/></g></svg>
@@ -177,14 +177,15 @@
         <caption class="sr-only">Operations per second at 100 connections</caption>
         <thead class="sr-only"><tr><th>Workload</th><th>beanstalkd</th><th>beanstalkd-rs</th><th>Ratio</th></tr></thead>
         <tbody>
-          <tr style="--ref:393;--rs:516"><th scope="row">put-reserve-delete</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>393k</span></span><span class="val-rs">516k</span></td><td class="ratio">1.31×</td></tr>
-          <tr style="--ref:490;--rs:643"><th scope="row">16 pipelined</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>490k</span></span><span class="val-rs">643k</span></td><td class="ratio">1.31×</td></tr>
-          <tr style="--ref:422;--rs:501"><th scope="row">producers and consumers</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>422k</span></span><span class="val-rs">501k</span></td><td class="ratio">1.19×</td></tr>
-          <tr style="--ref:267;--rs:594"><th scope="row">with a binlog</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>267k</span></span><span class="val-rs">594k</span></td><td class="ratio">2.22×</td></tr>
+          <tr style="--ref:444;--rs:570"><th scope="row">put-reserve-delete</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>444k</span></span><span class="val-rs">570k</span></td><td class="ratio">1.28×</td></tr>
+          <tr style="--ref:409;--rs:524"><th scope="row">4 KiB bodies</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>409k</span></span><span class="val-rs">524k</span></td><td class="ratio">1.28×</td></tr>
+          <tr style="--ref:479;--rs:560"><th scope="row">producers and consumers</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>479k</span></span><span class="val-rs">560k</span></td><td class="ratio">1.17×</td></tr>
+          <tr style="--ref:300;--rs:661"><th scope="row">with a binlog</th><td class="track"><span class="bar-rs"></span><span class="bar-ref"><span>300k</span></span><span class="val-rs">661k</span></td><td class="ratio">2.20×</td></tr>
         </tbody>
       </table>
     </figure>
-    <p class="footnote">Linux 7.0 (aarch64) on an Apple M6, both servers with default settings, medians of 5 alternated runs. One connection is latency-bound, where beanstalkd-rs is 4% slower on Linux. Every cell, the method and the raw data: <a href="https://github.com/shaunlee/beanstalkd-rs/blob/main/docs/BENCH.md">docs/BENCH.md</a>.</p>
+    <p class="footnote">Off this scale: with 16 commands pipelined, 558k against 2,504k (4.48×), and with an fsync on every write (<code>-f0</code>), 4k against 123k (30×, depending on the disk).</p>
+    <p class="footnote">Linux 7.2 (aarch64) on an Apple M6, both servers with default settings, medians of 5 alternated runs. One connection is latency-bound, where beanstalkd-rs is 4% slower on Linux; with a binlog at 10 connections it is 12% slower. Every cell, the method and the raw data: <a href="https://github.com/shaunlee/beanstalkd-rs/blob/main/docs/BENCH.md">docs/BENCH.md</a>.</p>
   </div>
 </section>
 

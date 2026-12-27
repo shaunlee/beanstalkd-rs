@@ -173,7 +173,7 @@ button { font: inherit; color: inherit; }
 .legend .sw-rs { margin-left: 16px; }
 .sw-ref { background: var(--ref-bar); }
 .sw-rs { background: var(--accent); }
-.bars { --max: 700; width: 100%; border-collapse: collapse; }
+.bars { --max: 780; width: 100%; border-collapse: collapse; }
 .bars th { width: 143px; text-align: right; font-weight: 400; font-size: 15px; color: var(--text); padding: 0 9px 0 0; white-space: nowrap; }
 .bars td { padding: 0; height: 35.5px; }
 .track { position: relative; }
