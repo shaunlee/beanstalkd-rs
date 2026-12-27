@@ -11,6 +11,12 @@ Release tags are `v<version>` and match the workspace version in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+Throughput with `-f0` and with pipelined commands. No protocol, binlog,
+cluster or command line changes: 0.5.x binlogs and clusters upgrade with a
+plain (rolling) restart, tested from 0.5.4.
+
 ### Changed
 
 - `-f0` (`fsync = "always"`) commits as a group: connections waiting during
@@ -217,7 +223,8 @@ clients can use unmodified.
   ([packaging/](https://github.com/shaunlee/beanstalkd-rs/tree/main/packaging))
   and `scripts/mkcluster-certs.sh` for a cluster CA and node certificates.
 
-[Unreleased]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/shaunlee/beanstalkd-rs/compare/v0.5.1...v0.5.2

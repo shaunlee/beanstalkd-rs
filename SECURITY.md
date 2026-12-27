@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-`0.5.x` is the current release line and receives security fixes. Older
+`0.6.x` is the current release line and receives security fixes. Older
 versions do not.
 
 The project has not been independently audited. It is written without

@@ -14,9 +14,9 @@ manager).
 
 What you get for switching:
 
-- **1.2–1.4× the throughput** at 10–100 connections and **2.2× with a
-  binlog** and fsync, with 10–24% less CPU per operation
-  ([numbers](#performance)).
+- **1.2–1.4× the throughput** at 10–100 connections, **2.2× with a
+  binlog** at 100 and **4.5× with pipelined commands**, with 15–22% less
+  CPU per operation without a binlog ([numbers](#performance)).
 - **TLS, mutual TLS and token authentication** per listener, Prometheus
   `/metrics`, `/healthz`, `/readyz`, a TOML configuration file and graceful
   shutdown, with no proxy in front.
@@ -54,7 +54,7 @@ the jobs are still there:
 ```console
 $ ./scripts/demo.sh
 
-beanstalkd-rs 0.5.4
+beanstalkd-rs 0.6.0
 protocol on 127.0.0.1:56386, HTTP on 127.0.0.1:56387
 
 [1/3] the beanstalkd protocol: put, reserve, delete, bury
@@ -131,9 +131,9 @@ each):
 
 ## Is it ready?
 
-0.5.4 is the current release; it differs from 0.5.0 only in packaging,
-documentation, dependency updates, startup and shutdown log lines and, in
-0.5.3, a `FROM scratch` container image. In test terms:
+0.6.0 is the current release. It is the first since 0.5.0 to change how the
+server runs commands: `-f0` commits as a group and pipelined commands run
+as a batch. In test terms:
 
 - **222 differential cases** replay the same operations against the reference
   C implementation and require identical replies
@@ -161,7 +161,7 @@ documentation, dependency updates, startup and shutdown log lines and, in
 ## Performance
 
 Operations per second, beanstalkd-rs against beanstalkd
-(`25085c5`, built with `-O2`), both with default settings, on Linux 7.0
+(`25085c5`, built with `-O2`), both with default settings, on Linux 7.2
 (aarch64) in an OrbStack VM on an Apple M6: servers on 6 cores, the
 `bstk-bench` load generator on the other 6, loopback, 5 alternated runs
 per cell, medians. 16-byte job bodies unless noted.
@@ -173,19 +173,25 @@ per cell, medians. 16-byte job bodies unless noted.
 
 | Workload | beanstalkd | beanstalkd-rs | |
 |---|---:|---:|---:|
-| put-reserve-delete, 1 connection | 56,176 | 53,943 | 0.96× |
-| put-reserve-delete, 10 connections | 339,283 | 468,310 | **1.38×** |
-| put-reserve-delete, 100 connections | 392,713 | 516,336 | **1.31×** |
-| put-reserve-delete, 100 connections, 4 KiB bodies | 362,247 | 463,416 | **1.28×** |
-| put-reserve-delete, 100 connections, 16 pipelined | 490,247 | 643,204 | **1.31×** |
-| producers and consumers, 100 connections | 422,349 | 500,891 | **1.19×** |
-| with a binlog (`-b`, default fsync), 100 connections | 267,391 | 594,148 | **2.22×** |
+| put-reserve-delete, 1 connection | 63,829 | 61,236 | 0.96× |
+| put-reserve-delete, 10 connections | 375,397 | 517,567 | **1.38×** |
+| put-reserve-delete, 100 connections | 444,337 | 569,926 | **1.28×** |
+| put-reserve-delete, 100 connections, 4 KiB bodies | 408,697 | 523,750 | **1.28×** |
+| put-reserve-delete, 100 connections, 16 pipelined | 558,303 | 2,503,552 | **4.48×** |
+| producers and consumers, 100 connections | 479,022 | 560,101 | **1.17×** |
+| with a binlog (`-b`, default fsync), 100 connections | 299,914 | 661,185 | **2.20×** |
+| with a binlog, fsync on every write (`-f0`), 100 connections | 4,060 | 123,364 | **30×** |
 
-- **CPU**: 10–24% less CPU per operation at 10 and 100 connections (1.94
-  against 2.55 µs at 100 connections). One connection is bound by
+- **`-f0`**: connections waiting for the disk share one fsync, where
+  beanstalkd does one per write, so the ratio grows with the connections
+  (3.4× at 10) and depends on the disk. Every reply still waits for its
+  fsync.
+- **With `-b` at 10 connections** beanstalkd-rs is slower: 0.88×.
+- **CPU**: 15–22% less CPU per operation at 10 and 100 connections (1.75
+  against 2.25 µs at 100 connections), without a binlog or pipelining. One connection is bound by
   round-trip latency, where beanstalkd-rs is 4% slower on Linux and
   equal on macOS.
-- **Cluster** (3 nodes on the same machine, every operation committed by
+- **Cluster** (measured with 0.5.0; 3 nodes on the same machine, every operation committed by
   a majority before its reply): 316k operations per second through the
   leader and 236k through a follower at 100 connections with the data on
   tmpfs; on a disk, each commit waits for a durable fsync on a majority
@@ -193,11 +199,11 @@ per cell, medians. 16-byte job bodies unless noted.
   volume).
 - **Memory per job**: 249 against 219 bytes for small jobs (1.13×), equal
   for 4 KiB jobs.
-- **macOS** (native, same machine): 1.2–1.4× at 10 and 100 connections,
+- **macOS** (native, same machine, measured with 0.5.0): 1.2–1.4× at 10 and 100 connections,
   1.9× with a binlog, equal at one connection.
 
 Every cell, the macOS run, the method and the raw data:
-[docs/BENCH.md](docs/BENCH.md) ("README numbers").
+[docs/BENCH.md](docs/BENCH.md) ("README table" and "README numbers").
 
 ## beanstalkd-rs and beanstalkd
 

@@ -2,7 +2,7 @@
 
 `beanstalkd-rs` against the reference C beanstalkd (commit `25085c5`),
 driven by the `bstk-bench` load generator (`bench/`). The newest numbers
-are group commit and pipelines (before and after, not against the reference), then the README numbers (Linux and macOS on an Apple M6), then tasks P9-T2 and P9-T1 (cluster worker threads), then P8, then P5-T2 (Linux, ratios only), then P4-T6 (the final P4 matrix), then P4-T6b (thread default per mode), then P4-T5c (snapshot memory), then P4-T5b
+are group commit and pipelines (before and after, not against the reference), then the README table (Linux, 0.6.0), then the 0.5.0 README numbers (Linux and macOS on an Apple M6), then tasks P9-T2 and P9-T1 (cluster worker threads), then P8, then P5-T2 (Linux, ratios only), then P4-T6 (the final P4 matrix), then P4-T6b (thread default per mode), then P4-T5c (snapshot memory), then P4-T5b
 (cluster wake-ups at low load), then
 P4-T4 (footprint: memory per job, binlog bytes per operation). P4-T2 (tokio worker-thread count and its
 default, the lever the P4-T1 spike found for CPU efficiency) follows,
@@ -19,7 +19,7 @@ end.
 
 ## Group commit and pipelines (2026-12-27)
 
-Before (`e9a6d6e`) and after one WAL commit per batch and one engine message per pipeline (docs/DESIGN.md §3). Linux 7.0 aarch64 container (`rust:1.98.1-slim`) in the OrbStack VM on the Apple M6, servers pinned to CPUs 0–5 and `bstk-bench` to 6–11, binlog on a btrfs Docker volume, `put-reserve-delete`, body 16, builds alternated, a fresh server per run. Medians of 5 runs × 2 s; `-f0` 3 × 3 s; `-b` at 10 connections 15 × 2 s. Raw rows: `bench/results/2026-12-27-group-commit.csv`.
+Before (`e9a6d6e`) and after one WAL commit per batch and one engine message per pipeline (docs/DESIGN.md §3). Linux 7.2 aarch64 container (`rust:1.98.1-slim`) in the OrbStack VM on the Apple M6, servers pinned to CPUs 0–5 and `bstk-bench` to 6–11, binlog on a btrfs Docker volume, `put-reserve-delete`, body 16, builds alternated, a fresh server per run. Medians of 5 runs × 2 s; `-f0` 3 × 3 s; `-b` at 10 connections 15 × 2 s. Raw rows: `bench/results/2026-12-27-group-commit.csv`.
 
 | cell | before (ops/s) | after (ops/s) | after/before |
 |---|---:|---:|---:|
@@ -39,13 +39,35 @@ Before (`e9a6d6e`) and after one WAL commit per batch and one engine message per
 - **Without pipelining and without `-f0` nothing changed**: each command still costs one read and one write of the socket, which is where the time goes.
 - **Tried and dropped**: batches of 64 messages for the default fsync policy too gave 0.82 at 10 connections and 0.91 at 100 (the actor thread holds replies back while the tokio workers idle). `lto = "fat"` with `codegen-units = 1` gave about 2% and nearly doubled the build time.
 
+## README table: Linux, 0.6.0 (2026-12-27)
+
+The code of 0.6.0 (`2f0c89f`; only the version number differs) against the reference (`25085c5`, `scripts/build-ref.sh --optimized`). Kernel 7.2.12 (aarch64) in the OrbStack VM on the Apple M6, container `rust:1.98.1-slim`, servers pinned to CPUs 0–5 and `bstk-bench` to 6–11, binlog on a btrfs Docker volume. `bench/run-matrix.sh`, servers alternated, a fresh server per run, 5 runs × 3 s, medians. Raw rows: `bench/results/2026-12-27-readme-linux.csv`. The README chart is drawn from this table by `bench/readme-chart.py`.
+
+| cell (body 16 unless noted) | ref (ops/s) | rs (ops/s) | rs/ref | ops per CPU-second, rs/ref |
+|---|---:|---:|---:|---:|
+| put-reserve-delete, 1 conn | 63,829 | 61,236 | 0.96 | 0.92 |
+| put-reserve-delete, 10 conns | 375,397 | 517,567 | 1.38 | 1.22 |
+| put-reserve-delete, 100 conns | 444,337 | 569,926 | 1.28 | 1.28 |
+| put-reserve-delete, 100 conns, body 4096 | 408,697 | 523,750 | 1.28 | 1.28 |
+| put-reserve-delete, 100 conns, pipelined ×16 | 558,303 | 2,503,552 | 4.48 | 4.48 |
+| producers-consumers, 100 conns | 479,022 | 560,101 | 1.17 | 1.17 |
+| binlog (`-b`, default fsync), 10 conns | 210,224 | 185,272 | 0.88 | 0.96 |
+| binlog (`-b`, default fsync), 100 conns | 299,914 | 661,185 | 2.20 | 1.04 |
+| binlog, `-f0`, 10 conns | 3,835 | 13,187 | 3.44 | 2.30 |
+| binlog, `-f0`, 100 conns | 4,060 | 123,364 | 30.4 | 7.29 |
+
+- The `-f0` cells vary most: 86,699 to 128,298 at 100 connections and 9,365 to 14,692 at 10.
+- rs loses at one connection (0.96) and with `-b` at 10 connections (0.88; 0.96 in October on kernel 7.0). The group-commit change did not cause the latter: before and after it are within 1% (above).
+- A first pass was discarded because other load on the Mac slowed both servers by up to 3×; this one ran on a quiet machine.
+- macOS, cluster and memory were not measured again; the README quotes the 0.5.0 numbers below for them.
+
 ## README numbers: Linux and macOS on an Apple M6 (2026-10-10)
 
 beanstalkd-rs `30b285d` (0.5.0 plus documentation) against the reference beanstalkd (`25085c5`, `scripts/build-ref.sh --optimized`), default flags on both, measured twice on the same Apple M6 (12 cores, 32 GB):
 
 - **Linux**: kernel 7.0 (aarch64) in an OrbStack VM (12 CPUs, 16 GB), container `rust:1.98.1-slim`, gcc 14.2. Servers pinned to CPUs 0–5 and `bstk-bench` to 6–11 (`taskset`; pinned was 7–25% faster than unpinned for both servers). Binlog and cluster data on a btrfs Docker volume; the cluster also on tmpfs. CPU from `/proc/<pid>/stat` (a container copy of `run-matrix.sh`).
 - **macOS**: native, macOS 27.0.1, APFS, no pinning (client and servers share the 12 cores).
-- Both: `bench/run-matrix.sh`, servers alternated, a fresh server per run, 5 runs × 7 s per cell, loopback, medians (IQR ≤ 4% unless noted). The Mac's load1 at block start was 2.5–5.5, mostly the preceding block. Raw rows: `bench/results/2026-10-10-readme-{linux,macos}-*.csv`. The README chart is drawn from the Linux column by `bench/readme-chart.py`.
+- Both: `bench/run-matrix.sh`, servers alternated, a fresh server per run, 5 runs × 7 s per cell, loopback, medians (IQR ≤ 4% unless noted). The Mac's load1 at block start was 2.5–5.5, mostly the preceding block. Raw rows: `bench/results/2026-10-10-readme-{linux,macos}-*.csv`. The README table and chart used the Linux column until 0.6.0.
 
 ### put-reserve-delete and producers-consumers (ops/s)
 

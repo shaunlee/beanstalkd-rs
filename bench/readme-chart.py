@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Writes the README performance chart (docs/images/perf-{light,dark}.svg)
-from the "README numbers" in docs/BENCH.md."""
+from the "README table" in docs/BENCH.md."""
 
 import os
 
 ROWS = [  # (workload, beanstalkd ops/s, beanstalkd-rs ops/s)
-    ("put-reserve-delete, 1 connection", 56176, 53943),
-    ("put-reserve-delete, 10 connections", 339283, 468310),
-    ("put-reserve-delete, 100 connections", 392713, 516336),
-    ("100 connections, 4 KiB bodies", 362247, 463416),
-    ("100 connections, 16 pipelined", 490247, 643204),
-    ("producers and consumers, 100 connections", 422349, 500891),
-    ("binlog (-b), 100 connections", 267391, 594148),
+    ("put-reserve-delete, 1 connection", 63829, 61236),
+    ("put-reserve-delete, 10 connections", 375397, 517567),
+    ("put-reserve-delete, 100 connections", 444337, 569926),
+    ("100 connections, 4 KiB bodies", 408697, 523750),
+    ("100 connections, 16 pipelined", 558303, 2503552),
+    ("producers and consumers, 100 connections", 479022, 560101),
+    ("binlog (-b), 100 connections", 299914, 661185),
+    ("binlog, fsync every write (-f0), 100 conn.", 4060, 123364),
 ]
 
 THEMES = {
@@ -25,7 +26,7 @@ W, LABEL_W, PLOT_W, RATIO_W = 820, 300, 400, 70
 X0 = LABEL_W + 10
 BAR, GAP, GROUP = 14, 2, 46
 TOP = 64
-MAX = 700_000
+MAX = 2_600_000
 FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
 
@@ -55,7 +56,7 @@ def chart(t):
     o.append(f'<text x="{W}" y="42" font-size="12" text-anchor="end" fill="{t["muted"]}">'
              f'beanstalkd-rs / beanstalkd</text>')
     plot_bottom = TOP + GROUP * len(ROWS)
-    for v in range(0, MAX + 1, 100_000):
+    for v in range(0, MAX + 1, 500_000):
         x = X0 + v * sx
         o.append(f'<line x1="{x:.1f}" y1="{TOP - 4}" x2="{x:.1f}" y2="{plot_bottom}" '
                  f'stroke="{t["grid"] if v else t["axis"]}" stroke-width="1"/>')
